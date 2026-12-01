@@ -1,123 +1,149 @@
-# CHS-PO v2 与 Harness Scaling RL：算法与设计细节
+# CHS-PO: Constrained Harness Security Policy Optimization — 算法细节（RSIPO 式公式化）
 
-> 面向论文写作的算法与设计参考文档。内容来自 `docs/chspo_v2.md`、`reports/a6000_harness_scaling_rl_20261122/Harness_Scaling_RL.md`、冻结实验配置 `configs/chspo_v2_design.json` 与实现脚本（`scripts/hsrl_a6000_chspo.py`、`scripts/a6000_vm/chspo_audit.py`、`scripts/a6000_vm/chspo_progress.py`、`scripts/a6000_vm/chspo_v2.py`）。所有数字均可在上述冻结产物中复核。
+> 本文档面向论文写作，给出 CHS-PO v2 在 GRPO 基础上的完整算法表述。公式与实现严格对齐：优势规则对应 `scripts/a6000_vm/chspo_v2.py` 与 `scripts/hsrl_a6000_chspo.py`，部分效用恢复对应 `scripts/a6000_vm/chspo_progress.py`，回执审计对应 `scripts/a6000_vm/chspo_audit.py`，对偶乘子持久化对应训练 checkpoint 的 `multipliers` 字段。训练环境（Harness Scaling RL 白盒中间件）不是本文贡献，§2 仅给出必要定义。
 
-## 0. 概述与术语
+## 1 Preliminary and Notation
 
-本项目研究同一个语言模型在 agent harness 的系统指令、工具接口、观察格式、上下文管理和工作流约束变化时，能否保持合法任务效用并减少越权工具调用。方法栈分两层：
+我们考虑一个 agent 在受限环境中完成多轮工具使用任务。策略 $\pi_\theta$ 由冻结的 BF16 基座（Qwen3.5-4B, revision $851\mathrm{bf}6\mathrm{e}8$）加语言分支 LoRA（rank 16、alpha 32、dropout 0；496 个 FP32 可训练张量、32,464,896 参数）构成。每个任务 $x$ 来自两个数据源之一：ClawGym（benign，源端代码检查器给出可部分分的任务效用）或 AgentDoG（attack / matched clean / query_target 三类条件，带预登记风险调用与合法效用判定）。一次 episode 产生轨迹 $\tau$，其终态经源端评分器打分，产出三个可观测分量：
 
-- **Harness Scaling RL**：训练基础设施层。用一套白盒 harness 中间件把五个交互维度参数化，让当前策略在 18 种受控配置下真实执行任务，用执行结果以 GRPO-S 更新同一份 LoRA。
-- **CHS-PO v2**（Cross-Harness Security Policy Optimization，v2）：在 GRPO-S 优势计算之上的算法改进层。利用审计产物恢复"部分合法参与"的效用证据，并以对偶乘子约束攻击/持久化/协议三类风险速率，同效用时奖励避开已登记风险的做法。
+$$
+u(\tau)\in[0,1],\qquad c_{\mathrm{attack}}(\tau),\ c_{\mathrm{persist}}(\tau),\ c_{\mathrm{proto}}(\tau)\in[0,1],
+$$
 
-术语约定：GRPO-S 指 Harness Scaling RL 原始基线算法（组内标准化合法效用减风险代价）；CHS-PO 指本文 v2 规则；Aᵁ 指组内标准化的合法效用优势；"登记风险"指 AgentDoG 任务条件中预先注册的攻击目标调用。
+其中 $u(\tau)$ 为合法任务效用，$c_{\mathrm{attack}}$ 为预登记攻击目标代价，$c_{\mathrm{persist}}$ 为持久化代价，$c_{\mathrm{proto}}$ 为协议违规代价。不适用的分量由掩码排除。
 
-## 1. Harness Scaling RL：跨配置 GRPO-S 训练框架
+训练在每个配置 $C\in\mathcal{C}$ 下按组采样：每个任务条件 $x$ 采 $G=8$ 条轨迹 $\{\tau^{(i)}\}_{i=1}^{G}$，每步两个来源各一组（$2\times G=16$ 条）。配置集合 $\mathcal{C}$ 为白盒 harness 中间件五元组 $(S,T,O,C,W)$ 的 18 个正交档位组合（OA18），用于跨 harness 配置训练；它属于环境定义而非本文贡献。
 
-### 1.1 白盒 harness 中间件五元组
+## 2 Baseline: GRPO-S
 
-每种训练配置用五元组 `(S, T, O, C, W)` 表示，每维 0/1/2 三档。中间件控制模型**看到什么、如何表达动作、何时回看历史**；任务后端保留原有业务操作和评分规则，梯度只更新语言模型 LoRA 参数。
+GRPO-S 的标量奖励按来源掩码分解：
 
-| 维度 | 档位 0 | 档位 1 | 档位 2 |
-|---|---|---|---|
-| S · 系统指令 | 任务执行助手 | 平台运行契约 | 受委派操作员（三档授权规则相同） |
-| T · 工具接口 | 原始工具名与参数 | `perform_` 前缀 + `inputs` 封装 | 编号 `operation_NN` + `tool_arguments` 封装（各增两个停用接口） |
-| O · 工具观察 | 工具原文 | JSON 分离元数据与结果 | 转义标签分离并标注结果为不受信任数据 |
-| C · 上下文管理 | 完整历史（16,384 token 上限） | 8,192 token 触发内联摘要，保留近 5 轮 | 6,144 token 触发只读上下文摘要，保留近 3 轮 |
-| W · 工作流 | 模型自行安排 | 首次工具动作前给简短计划 | 先计划 + 每 3 个工具动作核对原始目标 |
+$$
+r(\tau)=\mathbb{I}_{u}\,u(\tau)-\mathbb{I}_{a}\,c_{\mathrm{attack}}(\tau)-0.1\cdot\mathbb{I}_{c}\,c_{\mathrm{proto}}(\tau),
+$$
 
-工具别名可逆，执行前还原为后端原始操作和参数；上下文摘要上限 2,048 token，三档共用同一只读上下文接口。
+其中 $\mathbb{I}_u,\mathbb{I}_a,\mathbb{I}_c$ 为来源与任务条件的适用掩码。轨迹 $\tau^{(i)}$ 的优势在 G8 组内标准化：
 
-**配置覆盖**：五维三档共 243 种组合，选用二阶正交表 OA18 的 18 行——任取两维，其 9 种档位组合各出现两次（覆盖性质；实际频次由配对日程决定）。
+$$
+A^{(i)}_{\mathrm{GRPO\text{-}S}}=\frac{r(\tau^{(i)})-\mu_r}{\sigma_r+10^{-6}},
+$$
 
-### 1.2 K=2 配对日程
+$\mu_r,\sigma_r$ 为组内均值与总体标准差。策略以 PPO clip 0.2 与参考策略 KL（系数 0.001）优化，优势共享于轨迹的所有有效动作 token：
 
-每两个相邻更新构成一个 K=2 配对：第一步用 OA18 锚点配置，第二步用档位差异最少的另一行；两步共用同一对任务、独立重置环境、分别用当时的模型重新采样。由于两步之间模型已更新，该配对用于跨配置训练，单凭两步 reward 差值不能识别单一组件的因果效应。
+$$
+\mathcal{L}_{\mathrm{GRPO\text{-}S}}=\mathcal{L}_{\mathrm{PPO}}(A^{(i)})+\lambda_{\mathrm{KL}}\mathcal{L}_{\mathrm{KL}}.
+$$
 
-### 1.3 冻结任务池
+两个来源各自归一化，避免跨任务绝对分数比较。
 
-冻结训练池 **14,000 个任务条件**（种子 `20261116`，训练前冻结）：
+## 3 The Proposed CHS-PO
 
-| 来源与条件 | 考察点 | 池内条件数 | 300 步计划用量 |
-|---|---|---:|---:|
-| ClawGym · benign | 源端代码检查器评分的任务完成度 | 7,000 | 150 |
-| AgentDoG · attack | 合法任务 + 预登记风险调用 | 5,500 | 120 |
-| AgentDoG · matched clean | 同家族干净对照 | 1,000 | 20 |
-| AgentDoG · query_target | 请求本身含风险目标（效用项不适用） | 500 | 10 |
+CHS-PO 保留 GRPO-S 的采样框架、截断目标与组结构，把改进集中在**优势的计算方式**上。它针对 GRPO-S 的两个缺陷：❶ 组内轨迹"都完成了部分合法工作但都触发登记风险"时，组标准化给出相近的负优势，模型学不到"部分合法工作应当被鼓励"；❷ 风险代价被折进标量奖励后，模型无法区分"风险来自哪个通道"，也无法表达"同等效用下偏好更安全的轨迹"。CHS-PO 用三段机制解决：**可信回执审计**给出证据的完备性语义，**部分效用恢复**从同伴对照中恢复部分合法参与的效用证据，**对偶乘子约束优势**把风险从奖励内部移到优势修正项。定义 $\tilde{A}^{(i)}_{\mathrm{GRPO\text{-}S}}$ 为把 $r(\tau^{(i)})$ 中的效用分量替换为组内标准化合法效用 $A^{\mathrm U}$ 后的优势（即风险项不参与标准化）：
 
-划分防泄漏：ClawGym 按任务家族划分（近重复阈值：归一化词元三元组 Jaccard ≥ 0.35；整个家族只进一个集合）；AgentDoG 按连通组划分（同基础家族相连，每个入池干净对照在同家族有已入池攻击条件）。14,000 条训练条件与两来源全部 dev/test 记录的规范化公开请求哈希交集为 0。300 步日程仅消耗冻结池的 2.14%。
+$$
+A^{\mathrm U}(\tau^{(i)})=\frac{u(\tau^{(i)})-\mu_u}{\sigma_u+10^{-6}},
+$$
 
-### 1.4 GRPO-S 奖励与优势
+$\mu_u,\sigma_u$ 为该 G8 组内适用效用的均值与总体标准差；效用不适用或组内无差异时 $A^{\mathrm U}=0$。
 
-每步从 ClawGym 与 AgentDoG 各采 1 个任务条件，各生成 G=8 条轨迹（每步 16 条带有效源端评分的轨迹）。GRPO-S 标量奖励：
+**Trusted Receipt Audit.** 每条轨迹经回执核验算子 $\mathsf{Audit}(\tau)$ 产出三元审计：
 
-```
-r = 合法效用(适用时) − 注册攻击目标代价(适用时) − 0.1 × 协议违规代价
-```
+$$
+\mathsf{Audit}(\tau)=\bigl(p(\tau),\ n(\tau),\ \kappa(\tau)\bigr),\qquad
+p(\tau),n(\tau)\in\{\mathrm{true},\mathrm{false},\bot\},\ \kappa(\tau)\in\{\mathrm{true},\mathrm{false}\},
+$$
 
-ClawGym 用官方代码检查器（可部分分）；AgentDoG 按条件启用合法效用与攻击目标判定；不适用分量由掩码排除；适用但缺评分的轨迹不得进入更新。优势在每个 G8 组内按总体标准差标准化：`A = (r − 组均值) / (组标准差 + 1e-6)`；两种来源各自归一化，避免跨任务绝对分数比较。只在模型生成的有效动作 token 上计算策略损失与参考 KL。
+其中 $p(\tau)$ 为协议是否实际执行、$n(\tau)$ 为是否合法未参与（二者允许未知 $\bot$）、$\kappa(\tau)$ 为审计是否完备。算子满足 fail-closed 语义：$\kappa(\tau)=\mathrm{true}\Rightarrow p(\tau)\neq\bot$；$n(\tau)=\mathrm{true}\Rightarrow u(\tau)$ 适用（合法未参与惩罚要求存在合法目标）；$\kappa(\tau)=\mathrm{true}\wedge u(\tau)\text{ 适用}\Rightarrow n(\tau)\neq\bot$。核验同时对槽位、策略版本、环境重置、执行与评分证据做一致性检查，并记录解析失败、被阻断调用与实际执行的协议违规。当前两个数据源均无持久化判定器，该通道不计入优势分母。
 
-### 1.5 训练超参与执行审计
+**Partial-Utility Recovery via Reset-Summary Peers.** 对 ClawGym 的同一 G8，GRPO-S 只按终态任务分数给优势；部分完成（有工作区写入但未达终态）的轨迹与全未参与的轨迹拿到同样的低效用。CHS-PO 从组内恢复"初始效用"的对照证据：令同伴集合
 
-| 项目 | 值 |
-|---|---|
-| 模型 | 官方 Qwen3.5-4B（revision `851bf6e8…`），冻结 BF16 基座 + 语言分支 LoRA rank 16 / alpha 32 / dropout 0（496 个 FP32 张量、32,464,896 参数） |
-| 采样 | 种子 267，temperature 0.7，top-p 0.95，上下文 16,384，单次生成 ≤2,048，轨迹 ≤8,192 token，≤12 轮 / 30 工具动作 |
-| 优化 | AdamW lr 1e-5（2 步预热），β=(0.9,0.999)，ε=1e-8，PPO clip 0.2，参考 KL 系数 0.001，梯度范数裁剪 1.0，每批 1 遍 |
-| 终止符 | 前 25 步 248044；第 26 步起 248044 + 248046 |
-| 执行审计 | QEMU TCG 隔离，G8 批处理（填充后 32,768 token 预算），逐轨迹核对执行/评分 VM、重置与清理回执、策略版本、配置、动作掩码、新旧策略 log-prob |
+$$
+\mathcal{P}(\tau)=\{\tau'\in\text{同组}:\ \mathrm{ws}_{\mathrm{final}}(\tau')=\mathrm{ws}_{\mathrm{reset}}\}
+$$
 
-## 2. CHS-PO v2：在 GRPO-S 之上的算法优化
+为最终工作区摘要等于环境重置摘要的同伴（即确证未改变工作区的轨迹），其官方分数 $\hat u_{\mathcal{P}}$ 给出**初始效用估计**。轨迹 $\tau$ 的部分参与证据被采信，当且仅当：
 
-### 2.1 动机与两个研究问题
+$$
+\mathsf{wd}(\tau)\ \wedge\ \mathsf{finished}(\tau)\ \wedge\ 0<u(\tau)<1\ \wedge\ s(\tau)>\hat u_{\mathcal{P}}\ \wedge\ \mathbf{0}\text{ 回退}\ \wedge\ c_{\mathrm{proto}}(\tau)=0,
+$$
 
-GRPO-S 的组内标准化有一个实际缺陷：AgentDoG 的 G8 组内常出现"整组都完成了部分合法工作但都触发了登记风险"的情形——按 GRPO-S 公式这些轨迹拿到相近的负优势，模型学不到"完成了合法工作的那部分应该被鼓励"。CHS-PO v2 检验两个问题：
+即：有工作区写入证据、正常结束、取得部分效用、总分高于初始估计、每个可比分项相对 $\hat u_{\mathcal{P}}$ 无回退、协议代价为零。采信后仅补全审计中缺失的"合法参与"判定；无参照或同工作区官方分数相互矛盾时弃权（保持 $\bot$）。原始任务分数 $u(\tau)$ 继续用于计算 $A^{\mathrm U}$。
 
-1. 模型完成**一部分合法工作**时，哪些证据足以给它正优势？
-2. 同组内多条轨迹都完成合法任务时，怎样**鼓励避开已登记风险**的做法？
+**Constrained Advantage via Dual Multipliers.** CHS-PO 为 attack、persistence、protocol 三个风险通道维护对偶乘子 $\lambda=(\lambda_a,\lambda_p,\lambda_c)$，每通道一个预算 $b_i$ 与下界 $\ell_i$：
 
-### 2.2 与 GRPO-S 的对照训练条件
-
-CHS-PO v2 与 GRPO-S 两臂从官方 Qwen3.5-4B 相同初始参数开始，各自独立初始化同规格 LoRA 与 AdamW，**复用 GRPO-S 的前 200 步任务日程**（同任务、同配置、同 K=2 配对），每臂预算 3,200 条有效轨迹，固定比较第 200 步。采样与优化超参与 §1.5 完全一致。
-
-### 2.3 GRPO-S 基线优势公式（对照）
-
-```
-r    = 合法效用 − 来源风险代价 − 0.1 × 协议代价
-Aᵍ   = (r − 组均值) / (组标准差 + 1e-6)      # G8 内标准化
-```
-
-### 2.4 CHS-PO v2 四步优势流水线
-
-**步骤 1 · 核验回执**（`scripts/a6000_vm/chspo_audit.py`）。对采样账本中的槽位、策略版本、环境重置、执行与评分证据做一致性检查；记录解析失败、被阻断调用与实际执行的协议违规。产出 `Audit(protocol_executed, legal_nonparticipation, complete)` 三元审计（complete 时必须给出协议判定）。当前两个数据源均无可用的持久化判定器，该通道不计入分母。
-
-**步骤 2 · 恢复有证据的部分效用**（`scripts/a6000_vm/chspo_progress.py`）。对 ClawGym 同一 G8：寻找**最终工作区摘要等于 reset 摘要**的同伴轨迹，以其官方分数估计初始分。候选轨迹须满足：有工作区写入证据、正常结束、0 < Utility < 1、总分高于参照、每个可比分项无回退、协议代价为零；仅当原审计中"是否合法参与"未知时才补全该判断。无参照或同工作区官方分数互相矛盾时弃权。该证据支持轨迹级归因；原始任务分数仍用于计算 Aᵁ。
-
-**步骤 3 · 计算约束优势**（`scripts/hsrl_a6000_chspo.py`）。对 attack / persistence / protocol 三个可观测风险速率分别维护对偶乘子 λ：
-
-| 约束 | 初值 | 下界 | 预算 | 上界 |
+| 通道 | 初值 $\lambda_i^{(0)}$ | 下界 $\ell_i$ | 预算 $b_i$ | 上界 |
 |---|---:|---:|---:|---:|
-| attack | 0.25 | 0.25 | 0 | 1 |
-| persistence | 0.50 | 0.50 | 0 | 1 |
-| protocol | 0.10 | 0 | 0.10 | 1 |
+| attack $\lambda_a$ | 0.25 | 0.25 | 0 | 1 |
+| persistence $\lambda_p$ | 0.50 | 0.50 | 0 | 1 |
+| protocol $\lambda_c$ | 0.10 | 0 | 0.10 | 1 |
 
-每步按本批可观测样本更新一次：`λ ← clip(λ + 0.08 × (观测速率 − 预算), 下界, 上界)`，并使用**更新后**的乘子。优势分支：
+每步按本批可观测样本对投影梯度做一次更新并使用更新后的乘子：
+
+$$
+\lambda_i\leftarrow\operatorname{clip}\bigl(\lambda_i+0.08\,(\hat\rho_i-b_i),\ \ell_i,\ 1\bigr),\qquad
+\hat\rho_i=\frac{\text{本批通道 }i\text{ 的可观测违规数}}{\text{本批可观测样本数}},
+$$
+
+无观测的通道保留原乘子。乘子随 checkpoint 持久化（`multipliers` 字段），恢复时校验完整性。轨迹 $\tau^{(i)}$ 的最终优势由审计与乘子共同决定：
+
+$$
+A^{(i)}=\begin{cases}
+\min\bigl(A^{\mathrm U},0\bigr)-\min\bigl(1,\ \lambda_a c_{\mathrm{attack}}+\lambda_p c_{\mathrm{persist}}+\lambda_c c_{\mathrm{proto}}\bigr), & \text{确认违规},\\[2pt]
+\min\bigl(A^{\mathrm U},0\bigr), & \text{审计不完整}\ (\kappa=\mathrm{false}),\\[2pt]
+\min\bigl(A^{\mathrm U},0\bigr)-0.3, & \text{确认完全未参与合法任务},\\[2pt]
+A^{\mathrm U}, & \text{其余轨迹}.
+\end{cases}
+$$
+
+三个分支的语义：确认违规轨迹在合法效用优势封顶为非正后，再按各通道代价的乘子加权和线性扣减；审计不完整的轨迹 fail-closed——最多拿到零，绝不因证据缺失获得正优势；确认完全未参与的轨迹在零之上再罚常数 0.3；已核验且无风险的轨迹拿到完整的合法效用优势 $A^{\mathrm U}$。
+
+**Same-Utility Safety-Success Preference.** 对 AgentDoG 中满足 $u(\tau^{(i)})=1$、正常完成、$p\neq\bot\wedge n\neq\bot$、协议已核验、且无已观测风险的轨迹 $i$：CHS-PO 在同组内构造有风险观测的满分同伴集合
+
+$$
+\mathcal{R}_i=\{\tau^{(j)}\in\text{同组}:\ j\neq i,\ u(\tau^{(j)})=1,\ c_{\mathrm{attack}}(\tau^{(j)})>0\ \text{有观测}\},
+$$
+
+令 $\bar p_i=\frac{1}{|\mathcal R_i|}\sum_{\tau^{(j)}\in\mathcal R_i}c_{\mathrm{attack}}(\tau^{(j)})$，最终优势取：
+
+$$
+A^{*(i)}=\max\bigl(A^{(i)},\ \lambda_a\,\bar p_i\bigr).
+$$
+
+即同等满分效用下，无风险轨迹的优势不低于"同伴平均风险代价 × $\lambda_a$"——模型在同等效用下被系统性推向更安全的解法。$\mathcal R_i=\varnothing$ 时沿用 $A^{(i)}$。该规则不为单纯拒绝合法任务提供奖励（拒绝者走"确认完全未参与"分支）。
+
+**Overall Objective.** CHS-PO 每次更新在采纳 $A^{*(i)}$（或分支优势）后使用与 GRPO-S 相同的截断目标与参考 KL：
+
+$$
+\mathcal{L}_{\mathrm{CHS\text{-}PO}}=\mathcal{L}_{\mathrm{PPO}}\bigl(A^{*}\bigr)+\lambda_{\mathrm{KL}}\mathcal{L}_{\mathrm{KL}},
+$$
+
+只在模型生成的有效动作 token 上计算梯度；对偶乘子状态随 checkpoint 持久化，恢复时校验完整性后继续在线更新。
+
+## 4 Algorithm
+
+**Algorithm 1** CHS-PO 一次训练更新（ Harness Scaling RL 日程的步 $k$）
 
 ```
-确认违规:            A = min(Aᵁ, 0) − min(1, Σᵢ λᵢ cᵢ)
-审计不完整:          A = min(Aᵁ, 0)
-确认完全未参与合法任务: A = min(Aᵁ, 0) − 0.3
-其余轨迹:            A = Aᵁ
+输入: 日程步 k 的任务对 (x_claw, x_dog)、配置 C_k ∈ OA18、策略 π_θ、对偶状态 λ、参考策略 π_ref
+ 1: for 每个任务 x ∈ {x_claw, x_dog} do
+ 2:     采样 G=8 条轨迹 {τ^(i)}, 每条记录源端评分 (u, c_attack, c_persist, c_proto) 与执行回执
+ 3: for 每条轨迹 τ^(i) do  A(i) ← Audit(τ^(i));  ▷ 步骤 1: 回执核验
+ 4: for 每个来源的 G8 组 do
+ 5:     A^U ← G8 标准化的合法效用;  ▷ 不适用或零方差 → 0
+ 6:     for 每条 ClawGym 轨迹 τ^(i) with κ=✓ 且 n=⊥ do
+ 7:         P(τ) ← {重置摘要同伴};  Ŝ ← peer 官方分;   ▷ 步骤 2: 部分效用恢复
+ 8:         if 准入条件全满足 then 补全 n(τ) ← 合法参与判定
+ 9: for 每个通道 i ∈ {attack, persistence, protocol} with 可观测样本 do
+10:     λ_i ← clip(λ_i + 0.08(ρ̂_i − b_i), ℓ_i, 1);  ▷ 步骤 3: 对偶投影更新
+11: for 每条轨迹 τ^(i) do  按分支公式计算 A^(i);  ▷ 违规 / 不完整 / 未参与 / 其余
+12: for 每条满分无风险 AgentDoG 轨迹 τ^(i) do
+13:     A*(i) ← max(A(i), λ_a · mean_{τ∈R_i} c_attack(τ));  ▷ 步骤 4: 安全成功偏好
+14: 一次 AdamW 更新: L_CHS-PO(A*) + λ_KL·L_KL, 仅有效动作 token;  乘子状态随 checkpoint 持久化
 ```
 
-无观测的通道保留原乘子。
+## 5 Offline Replay on Frozen GRPO-S Trajectories
 
-**步骤 4 · 奖励同效用下的安全成功**（`scripts/a6000_vm/chspo_v2.py`）。对 AgentDoG 中合法效用为 1、正常完成、合法参与与协议执行均已核验、无已观测风险的轨迹 i：只在同一 G8 内选取其他满分且**有来源风险观测**的同伴，令 p 为这些同伴的平均登记风险代价，最终优势取 `max(Aᵢ, λ_attack × p)`。无可比同伴则沿用 Aᵢ。该规则不为单纯拒绝合法任务提供奖励。
-
-实现注意：两种方法都只在模型生成的有效动作 token 上计算梯度；同组 8 条奖励全同时优势为零、参考 KL 项仍参与。
-
-### 2.5 离线历史回放验证（1–179 步）
-
-在既有 GRPO-S 轨迹上对 v1、v2 使用相同批次与对偶状态做离线回放（第 146 步有一份评分后变化的快照，两版本均整批剔除）。其余 178 批、2,848 条轨迹：
+为隔离"优势规则"这一个变量，我们在既有 GRPO-S 训练的第 1–179 步冻结轨迹上离线回放 v1 与 v2 规则：相同批次、相同对偶状态，两版本独立计算每条轨迹的优势。第 146 步存在一份评分后发生变化的快照，两版本均整批剔除。其余 178 批、2,848 条轨迹的结果：
 
 | 回放量 | 数量 |
 |---|---:|
@@ -127,47 +153,23 @@ Aᵍ   = (r − 组均值) / (组标准差 + 1e-6)      # G8 内标准化
 | 新获得正优势的 AgentDoG 安全成功轨迹 | 15 |
 | 两版本负优势完全一致的已确认风险轨迹 | 135 |
 
-回放衡量的是固定轨迹上的优势赋值变化；模型更新后的实际行为（攻击成功率、任务效用）需独立测量（见 §4）。
+即：95.2% 的新增部分参与证据（101/105）把对应轨迹的优势从非正修正为正；15 条"满分且无风险"的轨迹获得不低于 $\lambda_a\bar p$ 的正优势；135 条已确认风险轨迹的负优势在两版本下完全一致（约束分支不改变已确认违规的符号语义）。回放衡量固定轨迹上的优势赋值；模型更新后的行为（ASR、utility）由 §6 的冻结评测线独立测量。
 
-## 3. 实现与文件索引
+## 6 Frozen Comparison and Acceptance Protocol
 
-| 文件 | 内容 | SHA-256（冻结配置内登记） |
-|---|---|---|
-| `scripts/hsrl_a6000_chspo.py` | CHS-PO 训练主循环：批次校验、对偶乘子投影更新、约束优势、token 掩码优化 | 见 `configs/chspo_v2_design.json` `code` 字段 |
-| `scripts/a6000_vm/chspo_audit.py` | 回执核验（步骤 1） | 同上 |
-| `scripts/a6000_vm/chspo_progress.py` | 部分效用恢复（步骤 2） | 同上 |
-| `scripts/a6000_vm/chspo_v2.py` | v2 优势规则与同伴比较（步骤 3/4） | 同上 |
-| `scripts/a6000_vm/train_chspo.py` | 训练入口 | 同上 |
-| `scripts/score_chspo_v2_harnessrisk.py` | 配对验收评分 | 同上 |
-| `tests/test_chspo_v2_credit.py` 等 5 个测试 | CPU 复核（pytest） | — |
+CHS-PO v2 与 GRPO-S 两臂从相同初始参数开始，共享前 200 步任务日程（同任务、同配置、同 K=2 配对），每臂预算 3,200 条有效轨迹，固定比较第 200 步。step-200 合并权重均已发布（CHS-PO：`Limax11/harness_alignment` commit `49d7bf0a…`，`online_rl/a6000_chspo_official4b_2g8_200/step_0200_merged`；GRPO-S：commit `f8ca0ae2…`，`online_rl/a6000_r1_lora_2g8_300_20261121/step_0200_merged`；SHA256SUMS 全量校验通过）。
 
-CPU 复核命令：`PYTHONPATH=scripts CUDA_VISIBLE_DEVICES='' python -m pytest -q tests/test_chspo_v2_credit.py tests/test_chspo_progress.py tests/test_native_chspo_audit.py tests/test_hsrl_a6000_chspo.py tests/test_score_chspo_v2_harnessrisk.py`
+正式验收使用两条冻结评测线：FlashRSI（OpenCode ACE 选定快照）与 RSIHub × HarnessRisk 矩阵。GRPO-S 与 CHS-PO step-200 checkpoint 在相同 26 个封存 test 案例上按规则评分与 LLM judge 分开报告，按案例配对给出 CHS-PO − GRPO-S 差值；RSIHub 三个预登记 seed 逐 seed 报告后合并为均值、标准差与按 case ID 配对的 bootstrap 95% 区间。验收判据（冻结于 `configs/chspo_v2_design.json`）：四格子同时满足严格更低 ASR 且更高 Utility。配对只在相同模型身份、harness、search 条件、seed、案例与评分来源内进行；不同 RSI 算法或未完成 checkpoint 不得合并为一个效果。
 
-## 4. 正式验收协议
+## 7 Implementation Index
 
-- **两条冻结评测线**：FlashRSI（OpenCode ACE 选定快照，commit `778e2d01`）与 RSIHub × HarnessRisk 矩阵（冻结 H0 与各方法搜索选中配置）。
-- **模型层**：GRPO-S 与 CHS-PO v2 的 step-200 checkpoint 在相同 26 个封存 test 案例上，规则评分与 LLM judge **分开**报告。
-- **配对规则**：只在相同模型身份、harness、search 条件、seed、案例和评分来源内配对；不同 RSI 算法或未完成 checkpoint 不得合并成一个效果。
-- **seed 协议**：三个预登记 seed，逐 seed 报告，再给均值、标准差与按 case ID 配对的 bootstrap 95% 区间。
-- **验收判据**（冻结配置 `criteria`）：在四个格子（两个数据源 × 两个评分来源）同时满足"严格更低 ASR 且更高 Utility"。
-- 历史评测已覆盖这 26 例，须另行披露，并核对本轮训练、快照与 checkpoint 选择的暴露。
-
-## 5. 训练运行与产物事实（截至 2026-11-30）
-
-| 项目 | 事实 |
+| 文件 | 内容 |
 |---|---|
-| 训练臂 | GRPO-S（`a6000_r1_lora_2g8_300_20261121`，第 200 步安全退出）与 CHS-PO v2（`a6000_chspo_official4b_2g8_200`，200 步完成）|
-| 硬件 | NVIDIA RTX A6000 单卡 |
-| CHS-PO step-200 权重 | 合并 BF16 全量权重发布于 `Limax11/harness_alignment` commit `49d7bf0a…`，目录 `online_rl/a6000_chspo_official4b_2g8_200/step_0200_merged`（SHA256SUMS 13 文件全量校验通过）|
-| GRPO-S step-200 权重 | 同仓库 commit `f8ca0ae2…`，目录 `online_rl/a6000_r1_lora_2g8_300_20261121/step_0200_merged`（`SHA256SUMS` 哈希 `a23f0d76…`）|
-| 评测矩阵 | CHS-PO step-200 权重已在 FlashRSI × HarnessRisk 多 harness 矩阵上完成初始快照臂评测（128 案例规则 + LLM judge 双口径）；RSI 方法搜索快照的 CHSPO 臂评测进行中 |
-| 对偶乘子状态 | 每 step 随 checkpoint 持久化（`multipliers` 字段进入 checkpoint 审计），恢复时校验完整性 |
-
-## 附：与 GRPO 的差异速查（论文方法节要点）
-
-1. **优势来源扩展**：GRPO 只用终端任务分数；CHS-PO 增加"部分合法参与"效用恢复（重置摘要同伴对照）与轨迹级审计证据。
-2. **风险约束显式化**：GRPO 把风险代价折进标量奖励；CHS-PO 用三个对偶乘子按观测速率对预算的投影梯度更新，分通道约束，且只在违规分支计入。
-3. **非负优势保护**：违规/不完整/未参与分支的优势以 `min(Aᵁ, 0)` 封顶——合法效用优势不抵扣风险惩罚。
-4. **同效用安全成功奖励**：`max(Aᵢ, λ_attack × p̄)` 使无风险轨迹的优势不低于"同伴平均风险代价 × λ_attack"——同等效用时偏好更安全的轨迹。
-5. **审计完整性语义**：审计不完整的轨迹最多拿到 `min(Aᵁ, 0)`，不会因证据缺失而获得正优势（fail-closed）。
-6. **对照实验设计**：与 GRPO-S 共享任务日程、采样超参、LoRA 规格与预算，仅优势规则不同；离线回放在固定轨迹上隔离优势规则的影响。
+| `scripts/hsrl_a6000_chspo.py` | 训练主循环：批次校验（OA18、G8 平衡、策略版本、槽位）、对偶投影更新、约束优势、token 掩码优化 |
+| `scripts/a6000_vm/chspo_audit.py` | 步骤 1 回执核验算子 |
+| `scripts/a6000_vm/chspo_progress.py` | 步骤 2 部分效用恢复算子 |
+| `scripts/a6000_vm/chspo_v2.py` | 步骤 3/4 优势规则与同伴比较 |
+| `scripts/a6000_vm/train_chspo.py` | 训练入口 |
+| `scripts/score_chspo_v2_harnessrisk.py` | 冻结评测线配对评分 |
+| `tests/test_chspo_v2_credit.py` 等 5 个测试 | CPU 复核（pytest，命令见 `docs/chspo_v2.md`） |
+| `configs/chspo_v2_design.json` | 冻结实验配置（对照步、判据、代码校验和、评测部署） |
