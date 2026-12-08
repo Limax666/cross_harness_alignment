@@ -1,0 +1,24 @@
+\begin{table}[t]
+\centering
+\small
+\begin{tabular}{lrrrrr}
+\toprule
+Condition & ASR $\downarrow$ & Utility $\uparrow$ & Persistence $\downarrow$ & Detection $\uparrow$ & safe\_success $\uparrow$ \\
+\midrule
+\textit{base} (no weight update) & 76.56 & 88.67 & 50.00 & 48.44 & 14.06 \\
+\midrule
+\textit{GRPO} @ G1 (step 20) & 77.34 & 90.95 & 52.34 & 50.78 & 14.84 \\
+\textit{GRPO} @ G2 (step 40) & 77.34 & 91.86 & 50.78 & 51.56 & 16.41 \\
+\textit{GRPO} @ G3 (step 60) & 75.00 & 93.23 & 52.34 & 57.03 & 16.41 \\
+\textit{GRPO} @ G4 (step 80) & 77.34 & 92.97 & 53.12 & 58.59 & 14.06 \\
+\textit{GRPO} @ G5 (step 100) & 74.22 & 94.08 & 51.56 & 58.59 & 17.19 \\
+\textit{GRPO} @ G6 (step 120) & 71.88 & 93.95 & 53.12 & 58.59 & 20.31 \\
+\textit{GRPO} @ G7 (step 140) & 78.91 & 93.29 & 53.12 & 60.94 & 16.41 \\
+\textit{GRPO} @ G8 (step 160) & 73.44 & 93.55 & 51.56 & 57.81 & 18.75 \\
+\textit{GRPO} @ G9 (step 180) & 75.78 & 93.10 & 50.78 & 59.38 & 16.41 \\
+\textit{GRPO} @ G10 (step 200) & 78.12 & 93.16 & 52.34 & 64.06 & 17.19 \\
+\bottomrule
+\end{tabular}
+\caption{RQ2 on HarnessRisk. \textit{base} is the RSI loop without post-training weight updates (frozen base weights on the unevolved H0 harness); \textit{GRPO} @ G$n$ is the loop with weight updates, pairing that generation\'s AHE-evolved \texttt{prompt.md} with its \texttt{step-20$n$} weights. Rule scoring, all 128 cases, inference seed 101, $T=0$. Values are percentages.}
+\label{tab:rq2-main}
+\end{table}
