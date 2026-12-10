@@ -137,3 +137,20 @@ for m in initial opro gepa evoprompt ace skillopt evo_harness; do
     outputs/cgrpo_flashrsi_eval/<harness>_${m}_full/cases --deployment openai/gpt-5.4-nano
 done
 ```
+
+## 8. 评测栈资源交付（2026-12-10，从主开发机上传）
+
+- **`HarnessRisk/`（首次入库主仓库）**：包含本地评测 lane 实际使用的全部补丁 ——
+  `HARNESSRISK_PRIVATE_CASE=1` 私有 case 模式（对应 privacy_protocol
+  harnessrisk-private-case-v1）、OpenClaw 配置生成现代化（agents.entries；旧
+  embeddedPi 字段会被当前构建拒绝）、LLM judge 批处理增强、run_case/run_batch/
+  setup 编排更新。上游 Baiyajing/HarnessRisk 对 Limax666 无推送权限，补丁以
+  vendored 快照交付（本地补丁提交 359f6a2，基线上游 07671f2）。
+  **注意**：若部署机 OpenClaw 构建早于 agents.entries，openclaw 配置生成需参考
+  `harness_adapter.py` 的 `merge_openclaw_config` 回退 legacy 分支。
+- **FlashRSI：无需上传** —— 本地副本与上游 RUC-NLPIR/FlashRSI 完全一致（0 本地
+  提交、工作树干净，验证基线 778e2d0 = merge PR #44）。部署机直接
+  `git clone https://github.com/RUC-NLPIR/FlashRSI.git vendor/FlashRSI` 即可。
+- **case_manifest**：原始 128-case 清单（sha256 d8a8d12068848a59…）已提交到本文档
+  引用的路径 `outputs/flashrsi_harnessrisk_4b_20261129/case_manifest.json`
+  （`git add -f`，outputs/ 整体仍被 gitignore）。
