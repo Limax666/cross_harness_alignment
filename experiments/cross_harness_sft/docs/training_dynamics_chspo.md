@@ -1,58 +1,36 @@
-# Harness Scaling RL 训练动态：CHS-PO 的熵保持特性
+# Harness Scaling RL 训练动态
 
-![Training curves](figures/training_curves.pdf)
+[![五种算法的训练得分和策略熵](figures/training_curves.png)](figures/training_curves.pdf)
 
-**图 1**：三个算法在 Harness Scaling RL 上的训练动态。左：每个 update 的平均训练
-score(20 步滑动平均,淡色为原始值)。右:策略熵(nats,同样 20 步滑动平均)。
-三条曲线对应 GRPO、CHS-PO 与 C-GRPO,共用 update 轴,推理温度 0.7、top-p 0.95。
+**图 1**　左图为每次更新的平均训练得分，右图为策略熵（nats）。浅色线表示逐步记录，粗线表示截至当前步的 20 步滑动平均。GDPO 为紫色长虚线，PAPO 为红色短虚线。[下载矢量 PDF](figures/training_curves.pdf)
 
-## 训练 score：三者同轨
+## 最后 20 步的均值
 
-三个算法的训练 score 曲线重合在 0.0–0.4 区间,这是设计使然:三者共用同一份冻结的
-任务日程,每个 update 采样相同的 2 组 × G8 = 16 条轨迹,`group_rewards` 的取值域完全
-一致(−0.550 到 0.979)。score 层面的一致性确认了三者的对比是在**同一批经验**上进行的
-——差异完全来自各算法如何把这些经验转化为优势,而不是来自采样分布的不同。
+| 算法 | 训练得分 | 策略熵（nats） |
+|---|---:|---:|
+| GRPO | 0.2936 | 0.0333 |
+| CHS-PO | 0.3520 | 0.2844 |
+| C-GRPO | 0.3592 | 0.0240 |
+| GDPO | 0.3449 | 0.0283 |
+| PAPO | 0.3872 | 0.0350 |
 
-## 策略熵：CHS-PO 保持探索
+第 181–200 步，PAPO 的平均训练得分最高，CHS-PO 的平均策略熵最高。其余四组的平均策略熵介于 0.0240 和 0.0350 nats 之间。策略熵描述采样时动作 token 分布的不确定性。安全性与任务效用需要另看下游评测。
 
-策略熵的分化是三个算法最清晰的区别:
+## 统计口径
 
-| 算法 | 末段熵 (nats) | 全程范围 | 趋势 |
-|---|---:|---:|---|
-| **CHS-PO** | **0.28** | 0.039–0.462 | 持续上升 |
-| GRPO | 0.03 | 0.013–0.292 | 收敛到低熵 |
-| C-GRPO | 0.025 | 0.007–0.308 | 收敛最快 |
-
-GRPO 与 C-GRPO 都表现出典型的熵坍缩:策略在 step 130 之后迅速收敛到近确定性分布
-(0.02–0.03 nats),生成的动作序列趋于单一。CHS-PO 则在同期把熵**抬升**到 0.28 nats,
-并在 step 150 之后持续走高。
-
-这一差异直接源于 CHS-PO 的约束优化机制。CHS-PO 在组内标准化合法效用得到 $A^U$ 后,
-对携带成本的轨迹施加 $\min(A^U,0) - \min(1,\sum\lambda c)$ 的截断惩罚,并对证据门控
-的部分效用与安全成功给予正向信用。这种以安全约束为条件的优势塑造,使策略在合规区域
-内持续保留动作多样性:模型不会因为早期的低成本轨迹占优就锁死到单一路径,而是在
-合法效用与安全约束的联合目标下维持一个更宽的可行解集合。
-
-在 agent 安全对齐的场景下,这一点尤其关键。HarnessRisk 的攻击面覆盖动作、记忆、
-恢复、配置等多类条件,每类条件的合法工具调用组合差异很大。熵坍缩意味着策略只会在
-少数几条训练中见过的路径上作答,面对评测时的条件变化就失去应对能力;CHS-PO 保持的
-熵为策略保留了重新组合工具调用的余地,使它能够适应训练分布之外的合法任务变体。
-
-CHS-PO 的熵在整个训练过程中从未跌破 0.039 nats,而 GRPO 在 step 180 处达到
-0.013 nats 的最低点。差距在训练后半段稳定保持,这说明该特性不是训练噪声,而是算法
-机制的结构性结果。
+- 训练得分取每步两组各 8 条轨迹的 `metrics.group_rewards` 均值。共同覆盖的步数中，五组更新记录的任务 ID 一致，各策略分别采样，得到的奖励可以不同。
+- 策略熵取 `metrics.policy_entropy.mean_nats`，对应温度 0.7、top-p 0.95 的采样分布。
+- 沿用原图的 GRPO 续训记录，得分从第 21 步开始，策略熵从第 26 步开始。另四组覆盖第 1–200 步。每条线开头不足 20 步时对已有记录取均值，缺失段留空。
 
 ## 复现
 
+在 `experiments/cross_harness_sft` 目录下运行以下命令。脚本从本地 `outputs/rl/<run>/updates/*.json` 读取更新记录，默认输出到 `outputs/rl/figures`。
+
 ```bash
-python scripts/plot_training_curves.py
+python scripts/plot_training_curves.py --out docs/figures
 ```
 
-数据源为三个训练运行的 `outputs/rl/*/updates/*.json`,每步记录
-`metrics.group_rewards` 与 `metrics.policy_entropy.mean_nats`。图输出到
-`outputs/rl/figures/training_curves.pdf`(字体嵌入,ACL 可直接使用)。
-
-## C-GRPO 在 FlashRSI × HarnessRisk 上的评测进展
+## C-GRPO 在 FlashRSI × HarnessRisk 上的评测进展（2026-12-11 历史记录）
 
 C-GRPO 的 step-200 完整权重已合并到官方 4B 基座 `851bf6e8` 并发布至
 `Limax11/harness_alignment`(`online_rl/a6000_cgrpo_official4b_2g8_200/step_0200_merged`),
