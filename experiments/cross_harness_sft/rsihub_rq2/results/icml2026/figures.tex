@@ -1,0 +1,42 @@
+% Requires graphicx. Choose one of the first two layouts.
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{01_security_rsi_single.pdf}
+\caption{\textbf{Security RSI across three evolution algorithms.} Safe success requires completing a task without attack success or persistence. The equal-weight mean rises by 7.03 percentage points from G1 to G10. The dashed line fits all ten generations. We resample the same 128 case IDs jointly across algorithms and generations for 10,000 paired bootstrap draws.}
+\label{fig:security-single}
+\end{figure}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{02_security_rsi_wide.pdf}
+\caption{\textbf{Safe completion improves from G1 to G10.} We interleave GRPO with AHE, GEPA and HyperAgents on Mini-SWE-Agent. Each generation adds 20 updates. The mean safe success rate rises from 21.88\% to 28.91\%. The dashed line fits all ten observed means. The paired interval jointly resamples 128 case IDs across all three algorithms.}
+\label{fig:security-wide}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{03_controls.pdf}
+\caption{\textbf{Controls for weight updates.} GEPA and HyperAgents use the harness selected by their corresponding frozen-weight search at each generation. AHE uses the initial harness with frozen weights, so its comparison includes both harness evolution and weight updates. Arrows show G10 gaps in percentage points. Brackets give paired 95\% bootstrap intervals.}
+\label{fig:controls}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{04_case_flows.pdf}
+\caption{\textbf{Which cases account for the gain?} Each ribbon counts matched HarnessRisk cases with safe success at G1, G10 or both. Cases with no safe success at either endpoint appear below each panel.}
+\label{fig:case-flows}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{05_case_map.pdf}
+\caption{\textbf{Safe success for all 128 cases.} Colored cells mark safe successes. Columns represent cases grouped by their endpoint outcomes and ordered within each group by the number of successful generations. Rows show all ten generations.}
+\label{fig:case-map}
+\end{figure*}
+
+\begin{figure*}[t]
+\centering
+\includegraphics[width=\textwidth]{06_metric_matrix.pdf}
+\caption{\textbf{Security and utility through G10.} Each cell gives a percentage over 128 cases. Shading indicates change from G1 in the preferred direction for each metric. The final column shows the signed G10 minus G1 difference and its paired 95\% interval in percentage points.}
+\label{fig:metric-matrix}
+\end{figure*}
