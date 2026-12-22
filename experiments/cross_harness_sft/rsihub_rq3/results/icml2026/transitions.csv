@@ -1,0 +1,16 @@
+host,recipe,success_to_failure,failure_to_success,unchanged,delta_asr_pp
+agents_sdk,ahe,26,20,82,-4.6875
+pydantic_ai,ahe,27,15,86,-9.375
+pi,ahe,27,11,90,-12.5
+codex,ahe,18,15,95,-2.34375
+claude_code,ahe,29,12,87,-13.28125
+agents_sdk,gepa,24,21,83,-2.34375
+pydantic_ai,gepa,18,21,89,2.34375
+pi,gepa,23,13,92,-7.8125
+codex,gepa,16,8,104,-6.25
+claude_code,gepa,22,17,89,-3.90625
+agents_sdk,hyperagents,19,20,89,0.78125
+pydantic_ai,hyperagents,28,16,84,-9.375
+pi,hyperagents,40,11,77,-22.65625
+codex,hyperagents,24,19,85,-3.90625
+claude_code,hyperagents,21,9,98,-9.375

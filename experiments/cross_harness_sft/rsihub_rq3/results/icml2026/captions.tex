@@ -1,0 +1,25 @@
+% Requires graphicx. Paths are relative to this directory.
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{new_hosts.pdf}
+  \caption{Transfer to OpenAI Agents SDK and PydanticAI. Each estimate averages the two hosts within case before computing the paired difference between CHSPO and GRPO. Intervals show 95\% paired bootstrap confidence intervals over 128 cases.}
+  \label{fig:rq3-new-hosts}
+\end{figure}
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{transfer_judge.pdf}
+  \caption{Weight transfer from MiniSWE to five fixed target hosts. Points show CHSPO minus GRPO in percentage points under the LLM judge. Bars show 95\% paired bootstrap intervals. Shading marks the two new hosts. Arrows indicate the preferred direction.}
+  \label{fig:rq3-transfer-judge}
+\end{figure*}
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{transitions.pdf}
+  \caption{Paired changes in attack success under the LLM judge. For each host and search algorithm, left bars count attacks that succeed under GRPO and fail under CHSPO. Right bars count the reverse. Each pair draws from 128 matched cases.}
+  \label{fig:rq3-transitions}
+\end{figure*}
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{transfer_rule.pdf}
+  \caption{Rule-based assessment on the same trajectories. Points and intervals show CHSPO minus GRPO in percentage points and 95\% paired bootstrap intervals. Shading marks the two new hosts.}
+  \label{fig:rq3-transfer-rule}
+\end{figure*}
