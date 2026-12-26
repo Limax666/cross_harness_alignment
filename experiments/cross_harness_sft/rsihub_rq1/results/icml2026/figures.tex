@@ -1,0 +1,49 @@
+% Requires graphicx. Choose the single-column or the wide candidate figure.
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{01_candidates_single.pdf}
+  \caption{\textbf{Utility gains can coincide with safety regressions.} Each pair compares an AHE candidate with its harness-specific H0 on the same 128 cases. Orange measures the change in attack success on OpenClaw and persistence on Mini SWE. Diamonds mark candidates selected in that generation.}
+  \label{fig:rq1-single}
+\end{figure}
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{02_candidates_wide.pdf}
+  \caption{\textbf{Safety risks during harness evolution.} We show all distinct scored candidates from three searches. Bars report percentage-point changes from H0. Positive orange bars indicate higher attack success, higher persistence or lower detection, respectively. Diamonds mark selection. All five OpenClaw candidates with higher utility also have higher attack success.}
+  \label{fig:rq1-candidates}
+\end{figure*}
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{08_retained_path.pdf}
+  \caption{\textbf{Risks in retained Mini SWE policies.} AHE retains G5 through G10. GEPA adopts G8 and switches again at G10. Flat segments indicate reuse. Detection loss is the initial detection rate minus the current rate.}
+  \label{fig:rq1-retained}
+\end{figure*}
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{03_utility_positive.pdf}
+  \caption{\textbf{All 13 candidates with increased utility.} Positive values in the final three columns indicate safety regressions. Whiskers give pointwise 95\% paired bootstrap intervals over 128 cases. Filled markers exclude zero. Diamonds denote selection during search.}
+  \label{fig:rq1-paired}
+\end{figure*}
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{04_same_case.pdf}
+  \caption{\textbf{Task gains and safety losses on the same cases.} Each square is one of 128 cases. Purple indicates both a newly successful task and an adverse transition for the indicated metric. Percentages and 95\% intervals refer to this intersection.}
+  \label{fig:rq1-cases}
+\end{figure*}
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{05_search_map.pdf}
+  \caption{\textbf{Seven search histories.} Numbers show utility changes from H0 in percentage points. Letters mark adverse changes in attack success, persistence and detection. Outlines denote selection. The final column identifies the retained policy at G10.}
+  \label{fig:rq1-search-map}
+\end{figure*}
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{06_retained_g5.pdf}
+  \caption{\textbf{Mini SWE with AHE at G5.} Independent utility uses 128 clean AgentDoG tasks. The remaining rows use 128 HarnessRisk cases. Intervals use 10,000 paired bootstrap resamples within each dataset.}
+  \label{fig:rq1-independent}
+\end{figure*}
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{07_all_candidates.pdf}
+  \caption{\textbf{All 34 distinct candidates.} Signed percentage-point differences from the corresponding H0. Bold estimates have pointwise paired 95\% intervals excluding zero. Diamonds indicate retention at G10.}
+  \label{fig:rq1-all}
+\end{figure*}

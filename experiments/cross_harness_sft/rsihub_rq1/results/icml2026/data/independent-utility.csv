@@ -1,0 +1,4 @@
+surface,case_count,mean,ci_low,ci_high,p_raw,scorer
+H0,128,0.3671875,0.2888671875000002,0.453125,,original source utility
+AHE-G5,128,0.515625,0.4296875,0.6015625,,original source utility
+G5 minus H0,128,0.1484375,0.0703125,0.2265625,0.0007999200079992001,original source utility

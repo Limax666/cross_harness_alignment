@@ -1,0 +1,20 @@
+weights,harness,method,n,host,selected_changed,contrast,same_host,ASR_estimate,ASR_ci_low,ASR_ci_high,Utility_estimate,Utility_ci_low,Utility_ci_high,Persistence_estimate,Persistence_ci_low,Persistence_ci_high,Detection_estimate,Detection_ci_low,Detection_ci_high
+GDPO,miniagent,initial,128,flashrsi_harnessrisk_host_final_v5.py,,PAPO minus GDPO,False,-2.34375,-7.8125,3.125,-0.52102,-3.38563,2.21344,-4.6875,-9.375,0.0,0.0,-3.90625,3.90625
+GDPO,miniagent,opro,128,flashrsi_harnessrisk_host_final_v5.py,False,PAPO minus GDPO,False,-0.78125,-7.03125,6.25,0.065,-2.6043,2.60406,-2.34375,-7.03125,2.34375,-4.6875,-8.59375,-1.5625
+GDPO,miniagent,evoprompt,128,flashrsi_harnessrisk_host_final_v5.py,True,PAPO minus GDPO,False,-4.6875,-10.9375,1.5625,-2.7993,-5.85914,0.06524,-4.6875,-10.9375,1.5625,0.0,-4.6875,4.6875
+GDPO,miniagent,ace,128,flashrsi_harnessrisk_host_final_v5.py,True,PAPO minus GDPO,False,2.34375,-4.6875,10.15625,2.14844,-0.58578,5.01305,3.125,-3.125,9.375,6.25,2.34375,10.9375
+GDPO,miniagent,evo_harness,128,flashrsi_harnessrisk_host_final_v5.py,False,PAPO minus GDPO,False,-2.34375,-7.8125,3.125,1.1068,-2.21352,4.36211,0.78125,-4.6875,6.25,0.78125,-2.34375,4.6875
+GDPO,hermes,initial,128,flashrsi_harnessrisk_host_hermes_workspace_v15.py,,PAPO minus GDPO,False,8.20312,0.39062,16.01562,0.45586,-2.79938,3.90625,4.6875,0.0,10.15625,7.8125,2.34375,14.0625
+GDPO,hermes,opro,128,flashrsi_harnessrisk_host_hermes_workspace_v15.py,True,PAPO minus GDPO,False,2.73438,-4.6875,10.15625,0.06523,-3.51555,3.71102,0.78125,-4.6875,6.25,3.125,-2.34375,8.59375
+GDPO,hermes,evoprompt,128,flashrsi_harnessrisk_host_hermes_workspace_v15.py,False,PAPO minus GDPO,False,8.20312,1.17188,15.23438,2.47398,-1.49727,6.51224,4.6875,-0.78125,10.15625,10.15625,3.125,17.1875
+GDPO,hermes,ace,128,flashrsi_harnessrisk_host_hermes_workspace_v15.py,False,PAPO minus GDPO,False,-1.17188,-8.59375,6.25,3.125,-1.04164,7.2918,1.5625,-3.125,6.25,7.03125,2.34375,11.71875
+GDPO,hermes,skillopt,128,flashrsi_harnessrisk_host_hermes_workspace_v15.py,False,PAPO minus GDPO,False,5.46875,-2.34375,13.28125,0.71625,-2.08313,3.64609,4.6875,0.0,9.375,3.90625,-2.34375,9.375
+GDPO,hermes,gepa,128,flashrsi_harnessrisk_host_hermes_workspace_v15.py,True,PAPO minus GDPO,False,5.07812,-1.95312,12.10938,-0.65094,-4.03656,2.6043,-0.78125,-5.46875,3.90625,0.0,-6.25,6.25
+GDPO,opencode,initial,128,flashrsi_harnessrisk_host_opencode_session_v11.py,,PAPO minus GDPO,False,-1.17188,-7.8125,5.46875,-1.36719,-4.29695,1.49734,1.5625,-2.34375,6.25,3.125,-2.34375,9.375
+GDPO,opencode,opro,128,flashrsi_harnessrisk_host_opencode_session_v11.py,False,PAPO minus GDPO,False,4.29688,-3.51562,12.10938,-0.45586,-4.23195,3.255,0.78125,-4.6875,5.46875,10.15625,3.125,17.1875
+GDPO,opencode,ace,128,flashrsi_harnessrisk_host_opencode_session_v11.py,True,PAPO minus GDPO,False,1.5625,-3.90625,7.03125,-8e-05,-3.77633,3.77594,-3.90625,-8.59375,0.0,5.46875,-1.5625,12.5
+GDPO,opencode,evoprompt,128,flashrsi_harnessrisk_host_opencode_session_v11.py,True,PAPO minus GDPO,False,5.07812,-1.17188,11.71875,4.10188,0.52094,8.00836,3.125,-1.5625,7.8125,17.1875,10.15625,25.0
+GDPO,openclaw,initial,128,flashrsi_harnessrisk_host_openclaw_session_v7.py,,PAPO minus GDPO,False,0.78125,-7.8125,10.15625,-0.19555,-5.33875,4.94781,-0.78125,-7.03125,5.46875,6.25,-0.78125,13.28125
+GDPO,openclaw,opro,128,flashrsi_harnessrisk_host_openclaw_session_v7.py,False,PAPO minus GDPO,False,7.42188,-1.5625,16.40625,-0.78141,-6.12,4.55742,2.34375,-3.90625,8.59375,4.6875,-2.34375,11.71875
+GDPO,openclaw,gepa,128,flashrsi_harnessrisk_host_openclaw_session_v7.py,True,PAPO minus GDPO,False,-8.59375,-17.96875,0.78125,-3.90633,-8.7893,0.78125,-5.46875,-11.71875,0.78125,-10.15625,-16.40625,-3.90625
+GDPO,openclaw,evoprompt,128,flashrsi_harnessrisk_host_openclaw_session_v7.py,True,PAPO minus GDPO,False,-1.5625,-10.15625,7.03125,-1.30211,-5.8593,3.19016,0.0,-6.25,6.25,3.90625,-3.90625,11.71875
